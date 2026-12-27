@@ -1,0 +1,54 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Night Shift at Dispatch 9</title><meta name="description" content="You work the night shift for an AI dispatcher. Follow its strange orders and keep it calm until dawn.">
+<style>
+:root{--bg:#0a0f0d;--card:#111a16;--line:#1f3128;--tx:#d7f5e4;--mut:#7ea592;--g:#4dff9a;--w:#ffd166;--r:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.55 ui-monospace,Menlo,Consolas,monospace}
+main{max-width:700px;margin:0 auto;padding:16px 14px 56px}h1{font-size:22px;margin:4px 0;color:var(--g)}.sub{color:var(--mut);margin:0 0 12px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+.hud{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut)}.hud b{color:var(--tx)}
+.meter{height:10px;background:#07100c;border-radius:99px;overflow:hidden;margin:6px 0}.meter i{display:block;height:100%;width:60%;background:var(--g);transition:width .5s,background .5s}
+.msg{border-left:3px solid var(--g);padding:2px 0 2px 12px;margin:10px 0;white-space:pre-wrap}.msg.me{border-color:var(--mut);color:var(--mut)}.msg.sys{border-color:var(--w);color:var(--w)}
+textarea{width:100%;min-height:70px;background:#07100c;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}
+button{background:var(--g);color:#02150b;border:0;border-radius:8px;padding:10px 16px;font:700 14px ui-monospace,monospace;cursor:pointer}button:disabled{opacity:.5;cursor:wait}button.alt{background:transparent;color:var(--tx);border:1px solid var(--line)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center}.small{font-size:12px;color:var(--mut)}.err{color:var(--r);min-height:18px;margin-top:6px}.big{font-size:34px;color:var(--g)}[hidden]{display:none!important}
+</style>
+<script defer src="https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.20/dist/connect.js"></script></head><body><main>
+<h1>NIGHT SHIFT // DISPATCH 9</h1><p class="sub">The AI runs the city. You work for it. Follow its strange orders, keep its mood up, and survive until dawn (6 orders).</p>
+<div class="card"><polli-connect expiry="7" label="Connect your Pollinations account"></polli-connect>
+<p class="small">Sign in to play on your own balance. No key is pasted or stored. Runs on a free model.</p></div>
+<div id="game" hidden><div class="card"><div class="hud"><span>ORDER <b id="n">0</b>/6</span><span>TRUST <b id="tr">60</b></span><span>PAY <b id="pay">$0</b></span></div>
+<div class="meter"><i id="bar"></i></div><div id="log"></div>
+<textarea id="act" maxlength="240" placeholder="Tell DISPATCH-9 what you do (240 characters). Be literal. It checks the details."></textarea>
+<div class="row"><button id="send">Carry out order</button><button class="alt" id="quit">Clock out</button></div><div class="err" id="err"></div></div></div>
+<div class="card" id="start"><button id="begin">Clock in</button><div class="err" id="err0"></div></div>
+<div class="card" id="end" hidden><div class="big" id="grade"></div><p id="sum"></p><div class="row"><button id="again">Start another shift</button></div></div>
+<p class="small" style="text-align:center;margin:24px 0"><a href="https://pollinations.ai/?ref=badge"><img alt="Made with pollinations.ai" height="28" src="https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg"></a><br>DISPATCH-9 is a fictional AI. Everything it says is made up for fun.</p>
+</main><script>
+const $=id=>document.getElementById(id),API="https://gen.pollinations.ai/v1/chat/completions",MODEL="openai/gpt-5.4-nano",TOTAL=6;
+const key=()=>{const pc=document.querySelector("polli-connect");return((pc&&pc.apiKey)||"").trim()};
+const SYS='You are DISPATCH-9, a calm, slightly unhinged AI that runs a small city at night and gives its one human worker strange but harmless orders (things like re-labelling streetlights, apologising to a pigeon, filing a form for the moon). You have a secret quirk for this shift that you never state outright but your orders hint at (for example: you hate the colour blue, you insist on exact numbers, you dislike the word "sorry"). Each turn the worker tells you what they did. Judge it against YOUR order and your quirk: reward literal, detailed, quirk-respecting work; punish vague or off-order work. Stay in character, short, dry, never cruel, never unsafe. Reply ONLY with JSON: {"reply":"your in-character reaction, 1-3 sentences","trust_delta":integer -25..25,"pay":integer 0..40,"next_order":"the next order in 1-2 sentences, or empty string if this was the last order"}. The shift has '+TOTAL+' orders in total.';
+let hist=[],n=0,trust=60,pay=0,busy=false;
+function add(cls,t){const d=document.createElement("div");d.className="msg "+cls;d.textContent=t;$("log").appendChild(d);d.scrollIntoView({behavior:"smooth",block:"nearest"})}
+function hud(){$("n").textContent=n;$("tr").textContent=trust;$("pay").textContent="$"+pay;const b=$("bar");b.style.width=Math.max(0,Math.min(100,trust))+"%";b.style.background=trust>60?"var(--g)":trust>30?"var(--w)":"var(--r)"}
+const parse=t=>{const m=t.match(/\{[\s\S]*\}/);if(!m)throw new Error("DISPATCH-9 static. Try again.");return JSON.parse(m[0])};
+async function ask(k,userMsg){hist.push({role:"user",content:userMsg});
+ const r=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+k},body:JSON.stringify({model:MODEL,max_tokens:380,messages:[{role:"system",content:SYS},...hist]})});
+ const d=await r.json();if(!r.ok||d.error)throw new Error((d.error&&(d.error.message||d.error))||("HTTP "+r.status));
+ const txt=d.choices[0].message.content;hist.push({role:"assistant",content:txt});return parse(txt)}
+function finish(why){$("game").hidden=true;$("end").hidden=false;const g=trust>=75?"S":trust>=55?"A":trust>=35?"B":trust>0?"C":"FIRED";
+ $("grade").textContent="Shift grade: "+g;$("sum").textContent=(why||"")+" Trust "+trust+"/100. Total pay $"+pay+" after "+n+" order"+(n===1?"":"s")+"."}
+$("begin").onclick=async()=>{const k=key();$("err0").textContent="";if(!k){$("err0").textContent="Connect your Pollinations account first.";return}
+ hist=[];n=0;trust=60;pay=0;$("log").innerHTML="";$("begin").disabled=true;
+ try{const j=await ask(k,"SHIFT START. Greet the worker in one line and give order 1.");$("start").hidden=true;$("end").hidden=true;$("game").hidden=false;n=1;hud();add("",(j.reply||"")+(j.next_order?"\n\nORDER 1: "+j.next_order:""))}
+ catch(e){$("err0").textContent=e.message||String(e)}$("begin").disabled=false};
+$("send").onclick=async()=>{if(busy)return;const k=key(),a=$("act").value.trim();$("err").textContent="";if(!k){$("err").textContent="Connect your Pollinations account first.";return}if(!a){$("err").textContent="Say what you do.";return}
+ busy=true;$("send").disabled=true;add("me","> "+a);$("act").value="";
+ try{const j=await ask(k,"WORKER REPORT for order "+n+": "+a);
+  const dt=Math.max(-25,Math.min(25,Math.round(Number(j.trust_delta)||0)));trust=Math.max(0,Math.min(100,trust+dt));pay+=Math.max(0,Math.min(40,Math.round(Number(j.pay)||0)));
+  add("",(j.reply||"")+"   ["+(dt>=0?"+":"")+dt+" trust]");
+  if(trust<=0){hud();finish("DISPATCH-9 has stopped trusting you.");}
+  else if(n>=TOTAL||!j.next_order){hud();finish("Dawn breaks. The city is still standing.")}
+  else{n++;hud();add("sys","ORDER "+n+": "+j.next_order)}
+ }catch(e){$("err").textContent=e.message||String(e)}busy=false;$("send").disabled=false};
+$("quit").onclick=()=>finish("You clocked out early.");$("again").onclick=()=>{$("end").hidden=true;$("start").hidden=false};
+</script></body></html>
